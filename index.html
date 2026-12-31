@@ -85,6 +85,17 @@
     </article>
   </div>
 
+  <!-- Песня в финале: слова на экране, текущая строка подсвечивается -->
+  <div id="song-overlay" class="song-overlay hidden" aria-live="polite">
+    <div class="song-card">
+      <button id="song-stop" class="song-stop" type="button" aria-label="Выключить песню">✕</button>
+      <p class="song-kicker">Ура! С Новым годом!</p>
+      <h2 id="song-title" class="song-title">В лесу родилась ёлочка</h2>
+      <div id="song-lines" class="song-lines"></div>
+      <button id="song-again" class="btn-chip song-again hidden" type="button">↻ Спеть ещё раз</button>
+    </div>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="js/vendor/gsap.min.js"></script>

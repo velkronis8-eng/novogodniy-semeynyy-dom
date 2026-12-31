@@ -231,6 +231,58 @@ h1 em { font-style: normal; color: var(--gold); }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* ---------- Песня в финале: слова на экране ---------- */
+.song-overlay {
+  position: fixed; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom));
+  transform: translate(-50%, 14px); z-index: 40;
+  width: min(92vw, 540px); max-height: min(58vh, 520px);
+  display: flex; justify-content: center;
+  opacity: 0; transition: opacity .5s ease, transform .5s ease;
+  pointer-events: none;
+}
+.song-overlay.show { opacity: 1; transform: translate(-50%, 0); }
+.song-overlay.hidden { display: none; }
+.song-card {
+  position: relative; width: 100%; max-height: 100%; overflow: auto;
+  padding: 18px 24px 16px; border-radius: 18px; text-align: center;
+  background: linear-gradient(180deg, rgba(12, 16, 44, .80), rgba(12, 16, 44, .66));
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--shadow), 0 0 44px rgba(255, 180, 90, .16);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+.song-kicker {
+  margin: 0 0 2px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--gold); opacity: .9;
+}
+.song-title {
+  margin: 0 0 8px; font-family: var(--font-hand); font-weight: 400;
+  font-size: clamp(24px, 6vw, 32px); line-height: 1.1; color: var(--cream);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, .7);
+}
+.song-stop {
+  position: absolute; top: 10px; right: 10px; width: 34px; height: 34px;
+  border-radius: 50%; border: 1px solid var(--glass-line);
+  background: rgba(12, 16, 44, .55); color: var(--cream); font-size: 16px;
+  display: grid; place-items: center; cursor: pointer; pointer-events: auto;
+}
+.song-stop:hover { background: rgba(40, 48, 96, .85); }
+.song-lines p {
+  margin: 0; padding: 2px 6px; border-radius: 8px;
+  font-family: var(--font-hand); font-size: clamp(20px, 5.2vw, 25px); line-height: 1.32;
+  color: #d9d4f2; opacity: .38; transition: opacity .35s ease, color .35s ease, transform .35s ease, background .35s ease;
+}
+.song-lines p.active {
+  opacity: 1; color: var(--gold); transform: scale(1.04);
+  text-shadow: 0 0 18px rgba(255, 190, 90, .55);
+}
+.song-again { margin-top: 10px; pointer-events: auto; }
+.song-again.hidden { display: none; }
+@media (max-height: 520px) {
+  .song-overlay { bottom: calc(58px + env(safe-area-inset-bottom)); max-height: 62vh; }
+  .song-lines p { font-size: 18px; line-height: 1.22; }
+}
+
 /* ---------- Запасной вариант для WebGL ---------- */
 .nogl #scene { display: none; }
 .nogl body, .nogl html { background: linear-gradient(180deg, #0b1030, #2a1a4a 70%, #050a22); }

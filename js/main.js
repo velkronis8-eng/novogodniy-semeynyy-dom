@@ -524,7 +524,7 @@ function bindControls() {
     p.down = false;
     const dur = performance.now() - p.t;
     state.walking = 0;
-    if (p.moved < 12 && dur < 650) handleTap(e.clientX, e.clientY);
+    if (p.moved < 12 && dur < 650) { state.tapAt = performance.now(); handleTap(e.clientX, e.clientY); }
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
@@ -591,6 +591,9 @@ function bindUI() {
   for (const id of ['photo-modal', 'gallery-modal', 'letter-modal']) {
     const m = $('#' + id);
     m.addEventListener('click', (e) => {
+      // На телефоне после тапа по 3D-объекту браузер шлёт «хвостовой» click в ту же
+      // точку — он попадает уже в открытую модалку. Не даём ему тут же её закрыть.
+      if (performance.now() - (state.tapAt || 0) < 400) return;
       if (e.target === m || (e.target.closest && e.target.closest('.modal-close'))) closeModal(id);
     });
   }

@@ -276,6 +276,11 @@ h1 em { font-style: normal; color: var(--gold); }
   opacity: 1; color: var(--gold); transform: scale(1.04);
   text-shadow: 0 0 18px rgba(255, 190, 90, .55);
 }
+/* запись без таймингов: показываем весь текст песни, без подсветки */
+.song-overlay.no-sync .song-lines p {
+  opacity: .92; color: #f2eeff; font-size: clamp(18px, 4.6vw, 22px); line-height: 1.28;
+}
+.song-overlay.no-sync .song-lines p + p { margin-top: 2px; }
 .song-again { margin-top: 10px; pointer-events: auto; }
 .song-again.hidden { display: none; }
 @media (max-height: 520px) {

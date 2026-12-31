@@ -28,7 +28,6 @@ const state = {
   introFlight: null,
   chimesPlayed: false,
   pointer: { down: false, id: null, x: 0, y: 0, sx: 0, sy: 0, t: 0, moved: 0 },
-  gyro: { active: false, baseAlpha: 0, baseBeta: 0, baseYaw: 0, basePitch: 0 },
   lastT: performance.now(),
 };
 
@@ -281,7 +280,6 @@ function closeAllModals() { ['photo-modal', 'gallery-modal', 'letter-modal'].for
 function resetLook() {
   state.yaw = state.targetYaw = 0;
   state.pitch = state.targetPitch = 0;
-  state.gyro.active = false; // гироскоп заново «зацепится» за текущее положение
 }
 
 function ambienceFor(room) {
@@ -414,7 +412,6 @@ function onEnter() {
   sound.init();
   sound.setEnabled(state.soundOn);
   sound.setAmbience('intro');
-  enableGyro();
   updateSoundBtn();
 
   const screen = $('#screen-intro');
@@ -457,7 +454,7 @@ function warmUpRooms() {
 }
 
 // ---------------------------------------------------------------------------
-// Управление: указатель, колесо, клавиатура, гироскоп
+// Управление: касания/указатель (один и два пальца), колесо, клавиатура
 // ---------------------------------------------------------------------------
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
@@ -486,45 +483,84 @@ function handleTap(clientX, clientY) {
 }
 
 function bindControls() {
+  // Все активные касания (id -> {x, y}).
+  // Один палец: в коридоре — свайп вверх/вниз (идти вперёд/назад), в комнатах — обзор.
+  // Два пальца: поворот обзора влево-вправо и вверх-вниз (вместо гироскопа).
+  const touches = new Map();
+  let twoFinger = null; // прошлая середина между двумя пальцами
+
+  const centroid = () => {
+    let x = 0, y = 0;
+    touches.forEach((t) => { x += t.x; y += t.y; });
+    return { x: x / touches.size, y: y / touches.size };
+  };
+
   canvas.addEventListener('pointerdown', (e) => {
     if (state.busy) return;
-    const p = state.pointer;
-    p.down = true; p.id = e.pointerId;
-    p.x = p.sx = e.clientX; p.y = p.sy = e.clientY;
-    p.t = performance.now(); p.moved = 0;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ok */ }
+    if (touches.size === 1) {
+      const p = state.pointer;
+      p.down = true; p.id = e.pointerId;
+      p.x = p.sx = e.clientX; p.y = p.sy = e.clientY;
+      p.t = performance.now(); p.moved = 0;
+    } else if (touches.size === 2) {
+      // коснулись вторым пальцем — переходим в режим поворота; шаг и тап отменяются
+      const p = state.pointer;
+      p.down = false;
+      state.walking = 0;
+      twoFinger = centroid();
+    }
   });
 
   canvas.addEventListener('pointermove', (e) => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (state.stageName === 'intro' || state.flying) return;
+
+    if (touches.size >= 2) {
+      // два пальца — поворот: влево-вправо (yaw) и вверх-вниз (pitch)
+      if (!twoFinger) { twoFinger = centroid(); return; }
+      const c = centroid();
+      const dx = c.x - twoFinger.x, dy = c.y - twoFinger.y;
+      twoFinger = c;
+      state.targetYaw += dx * 0.0052;
+      state.targetPitch = THREE.MathUtils.clamp(state.targetPitch + dy * 0.0040, -1.05, 1.05);
+      return;
+    }
+
     const p = state.pointer;
     if (!p.down || e.pointerId !== p.id) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY;
     p.moved = Math.max(p.moved, Math.hypot(e.clientX - p.sx, e.clientY - p.sy));
-    if (state.stageName === 'intro' || state.flying) return;
 
     const vertical = Math.abs(e.clientY - p.sy) > Math.abs(e.clientX - p.sx);
-    if (state.stageName === 'corridor' && vertical && p.moved > 16) {
-      // свайп вверх — вперёд, вниз — назад
-      state.walking = e.clientY < p.sy ? 1 : -1;
-    } else if (!vertical && p.moved > 12) {
-      // горизонтальный свайп — обзор
-      state.walking = 0;
-      state.targetYaw += dx * 0.0045;
-      if (state.gyro.active) state.gyro.baseYaw += dx * 0.0045;
-    } else if (state.stageName !== 'corridor' && vertical && p.moved > 12) {
+    if (state.stageName === 'corridor') {
+      // в коридоре одним пальцем — только шаг: свайп вверх — вперёд, вниз — назад
+      if (vertical && p.moved > 16) state.walking = e.clientY < p.sy ? 1 : -1;
+      // на компьютере мышью по-прежнему можно осмотреться влево-вправо
+      else if (!vertical && p.moved > 12 && e.pointerType === 'mouse') state.targetYaw += dx * 0.0045;
+    } else if (vertical && p.moved > 12) {
       state.targetPitch = THREE.MathUtils.clamp(state.targetPitch + dy * 0.0035, -1.05, 1.05);
-      if (state.gyro.active) state.gyro.basePitch = state.targetPitch;
+    } else if (!vertical && p.moved > 12) {
+      state.targetYaw += dx * 0.0045;
     }
   });
 
   const release = (e) => {
-    const p = state.pointer;
-    if (!p.down || e.pointerId !== p.id) return;
-    p.down = false;
-    const dur = performance.now() - p.t;
-    state.walking = 0;
-    if (p.moved < 12 && dur < 650) { state.tapAt = performance.now(); handleTap(e.clientX, e.clientY); }
+    if (!touches.has(e.pointerId)) return;
+    touches.delete(e.pointerId);
+    if (touches.size < 2) twoFinger = null;
+    if (touches.size === 0) {
+      const p = state.pointer;
+      if (p.down && e.pointerId === p.id) {
+        p.down = false;
+        const dur = performance.now() - p.t;
+        state.walking = 0;
+        if (p.moved < 12 && dur < 650) { state.tapAt = performance.now(); handleTap(e.clientX, e.clientY); }
+      }
+    }
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
@@ -550,32 +586,6 @@ function bindControls() {
   window.addEventListener('keyup', (e) => {
     if (['ArrowUp', 'ArrowDown', 'w', 's', 'ц', 'ы'].includes(e.key)) state.walking = 0;
   });
-}
-
-function enableGyro() {
-  if (!('DeviceOrientationEvent' in window)) return;
-  const attach = () => window.addEventListener('deviceorientation', onGyro, true);
-  try {
-    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-      DeviceOrientationEvent.requestPermission().then((res) => { if (res === 'granted') attach(); }).catch(() => {});
-    } else attach();
-  } catch (e) { attach(); }
-}
-
-function onGyro(e) {
-  if (e.alpha == null || e.beta == null) return;
-  if (state.stageName === 'intro') return;
-  const g = state.gyro;
-  if (!g.active) {
-    g.active = true;
-    g.baseAlpha = e.alpha; g.baseBeta = e.beta;
-    g.baseYaw = state.targetYaw; g.basePitch = state.targetPitch;
-    return;
-  }
-  let dA = e.alpha - g.baseAlpha;
-  dA = ((dA + 540) % 360) - 180;
-  state.targetYaw = g.baseYaw + THREE.MathUtils.degToRad(dA);
-  state.targetPitch = THREE.MathUtils.clamp(g.basePitch - THREE.MathUtils.degToRad(e.beta - g.baseBeta), -1.05, 1.05);
 }
 
 function bindUI() {

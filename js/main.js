@@ -176,6 +176,9 @@ function buildSongOverlay() {
       box.appendChild(p);
     });
   }
+  // если для записи не заданы тайминги строк — показываем слова целиком, без подсветки
+  const overlay = $('#song-overlay');
+  if (overlay) overlay.classList.toggle('no-sync', !(s.timings && s.timings.length));
   const again = $('#song-again');
   if (again) again.textContent = '↻ ' + (cfg.ui.songAgain || 'Спеть ещё раз');
   const stop = $('#song-stop');
@@ -187,11 +190,16 @@ function highlightSongLine(tSec) {
   const box = $('#song-lines');
   if (!box) return;
   const timings = s.timings || [];
+  const lines = box.children;
+  if (!timings.length) {
+    // статичный режим: все строки равноправны, ничего не подсвечиваем
+    for (let i = 0; i < lines.length; i++) lines[i].classList.remove('active');
+    return;
+  }
   let cur = -1;
   for (let i = 0; i < timings.length; i++) {
     if (tSec + 0.12 >= timings[i]) cur = i;
   }
-  const lines = box.children;
   for (let i = 0; i < lines.length; i++) lines[i].classList.toggle('active', i === cur);
 }
 

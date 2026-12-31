@@ -27,6 +27,10 @@ const state = {
   flying: null,
   introFlight: null,
   chimesPlayed: false,
+  songPlayed: false,   // песня уже звучала хотя бы раз
+  songOn: false,       // песня звучит прямо сейчас (идут слова на экране)
+  songFallbackStart: 0,
+  finalTimers: [],     // таймеры финального показа (куранты → песня)
   pointer: { down: false, id: null, x: 0, y: 0, sx: 0, sy: 0, t: 0, moved: 0, axis: null, swiped: false },
   stepLeft: 0, // сколько метров ещё догулять после свайпа вверх/вниз (минимум один шаг)
   swipeWalk: false, // шаг начат свайпом (а не клавиатурой)
@@ -142,6 +146,123 @@ function hideToast() {
   clearTimeout(toastTimer);
   const el = $('#toast');
   if (el) el.classList.remove('show');
+}
+
+// ---------------------------------------------------------------------------
+// Песня в финале: слова на экране + подсветка текущей строки
+// ---------------------------------------------------------------------------
+function inLiving() { return state.roomKey === 'living' && state.stageName === 'final'; }
+
+function clearFinalTimers() {
+  (state.finalTimers || []).forEach((id) => clearTimeout(id));
+  state.finalTimers = [];
+}
+function later(fn, ms) {
+  const id = setTimeout(fn, ms);
+  state.finalTimers.push(id);
+  return id;
+}
+
+function buildSongOverlay() {
+  const s = cfg.song || {};
+  const title = $('#song-title');
+  if (title) title.textContent = s.title || '';
+  const box = $('#song-lines');
+  if (box) {
+    box.innerHTML = '';
+    (s.lines || []).forEach((ln) => {
+      const p = document.createElement('p');
+      p.textContent = ln;
+      box.appendChild(p);
+    });
+  }
+  const again = $('#song-again');
+  if (again) again.textContent = '↻ ' + (cfg.ui.songAgain || 'Спеть ещё раз');
+  const stop = $('#song-stop');
+  if (stop) stop.setAttribute('aria-label', cfg.ui.songStop || 'Выключить песню');
+}
+
+function highlightSongLine(tSec) {
+  const s = cfg.song || {};
+  const box = $('#song-lines');
+  if (!box) return;
+  const timings = s.timings || [];
+  let cur = -1;
+  for (let i = 0; i < timings.length; i++) {
+    if (tSec + 0.12 >= timings[i]) cur = i;
+  }
+  const lines = box.children;
+  for (let i = 0; i < lines.length; i++) lines[i].classList.toggle('active', i === cur);
+}
+
+/** Запустить песню со словами в гостиной. */
+function startSong() {
+  if (!inLiving()) return;
+  const s = cfg.song || {};
+  if (!s.lines || !s.lines.length) return;
+  buildSongOverlay();
+  state.songOn = true;
+  state.songPlayed = true;
+  state.songFallbackStart = performance.now();
+  const overlay = $('#song-overlay');
+  const again = $('#song-again');
+  if (again) again.classList.add('hidden');
+  if (overlay) {
+    overlay.classList.remove('hidden');
+    requestAnimationFrame(() => overlay.classList.add('show'));
+  }
+  sound.setAmbience('song');
+  highlightSongLine(0);
+  sound.playSong(() => {
+    // песня доиграла: оставляем слова на экране и показываем «Спеть ещё раз»
+    state.songOn = false;
+    sound.setAmbience(inLiving() ? 'living' : 'corridor');
+    const box = $('#song-lines');
+    if (box) [...box.children].forEach((el) => el.classList.remove('active'));
+    const btn = $('#song-again');
+    if (btn) btn.classList.remove('hidden');
+  });
+}
+
+function songOverlayVisible() {
+  const o = $('#song-overlay');
+  return !!o && !o.classList.contains('hidden');
+}
+
+/** Остановить песню и убрать слова с экрана. */
+function stopSong() {
+  state.songOn = false;
+  sound.stopSong();
+  sound.setAmbience(state.stageName === 'corridor' ? 'corridor' : inLiving() ? 'living' : 'room');
+  const overlay = $('#song-overlay');
+  if (overlay) {
+    overlay.classList.remove('show');
+    overlay.classList.add('hidden');
+  }
+  const box = $('#song-lines');
+  if (box) [...box.children].forEach((el) => el.classList.remove('active'));
+}
+
+/** Финальный показ: куранты → «Ура!» → песня (только когда пройдены все комнаты). */
+function playFinalShow() {
+  clearFinalTimers();
+  if (!inLiving()) return;
+  if (!allExplored()) {
+    showToast(cfg.ui.finalHint || 'Пройдите все комнаты — и в гостиной зазвенят куранты.', 3000);
+    return;
+  }
+  if (!state.chimesPlayed) {
+    later(() => {
+      if (!inLiving()) return;
+      state.chimesPlayed = true;
+      sound.playChimes();
+      showToast(cfg.ui.finalToast || 'Ура! С Новым годом!', 4200);
+      // куранты звучат около 7 секунд — затем начинается песня
+      later(() => { if (inLiving()) startSong(); }, 6700);
+    }, 1400);
+  } else if (!state.songPlayed) {
+    later(() => { if (inLiving()) startSong(); }, 900);
+  }
 }
 
 function loadVisited() {
@@ -296,6 +417,8 @@ function ambienceFor(room) {
 }
 
 function enterCorridor(opts = {}) {
+  clearFinalTimers();
+  if (state.songOn || songOverlayVisible()) stopSong();
   const corridor = getCorridor();
   fitStage(corridor);
   state.stage = corridor;
@@ -313,6 +436,8 @@ function enterCorridor(opts = {}) {
 }
 
 function enterRoom(room) {
+  clearFinalTimers();
+  if (state.songOn || songOverlayVisible()) stopSong();
   const stage = getRoomStage(room);
   fitStage(stage);
   state.stage = stage;
@@ -332,12 +457,7 @@ function enterRoom(room) {
     setTimeout(() => {
       if (stage.startSequence) stage.startSequence(() => sound.play('chime', 0.12));
     }, 900);
-    if (allExplored() && !state.chimesPlayed) {
-      state.chimesPlayed = true;
-      setTimeout(() => { sound.playChimes(); showToast('Куранты бьют — с Новым годом!', 4200); }, 1400);
-    } else if (!allExplored()) {
-      showToast(cfg.ui.finalHint || 'Пройдите все комнаты — и зазвенят куранты.', 3000);
-    }
+    playFinalShow();
     setTimeout(() => { state.busy = false; }, 300);
   } else {
     setTimeout(() => { state.busy = false; }, 350);
@@ -348,6 +468,8 @@ function leaveRoom() {
   if (state.busy || state.stageName === 'corridor' || state.stageName === 'intro') return;
   state.busy = true;
   const fromKey = state.roomKey;
+  clearFinalTimers();
+  if (state.songOn || songOverlayVisible()) stopSong();
   closeAllModals();
   sound.setAmbience('corridor');
   flashTo(1, 0.45, () => {
@@ -624,8 +746,13 @@ function bindUI() {
     state.soundOn = !state.soundOn;
     if (state.soundOn) sound.init();
     sound.setEnabled(state.soundOn);
+    if (!state.soundOn && (state.songOn || songOverlayVisible())) stopSong();
     updateSoundBtn();
   });
+  const songStop = $('#song-stop');
+  if (songStop) songStop.addEventListener('click', (e) => { e.stopPropagation(); stopSong(); });
+  const songAgain = $('#song-again');
+  if (songAgain) songAgain.addEventListener('click', (e) => { e.stopPropagation(); startSong(); });
   for (const id of ['photo-modal', 'gallery-modal', 'letter-modal']) {
     const m = $('#' + id);
     m.addEventListener('click', (e) => {
@@ -701,6 +828,11 @@ function frame(now) {
       }
     }
     stage.update(dt, t);
+  }
+  // подсветка текущей строки песни: по времени аудио, а если оно ещё не пошло — по часам
+  if (state.songOn) {
+    if (sound.song && !sound.song.paused && sound.songWanted) highlightSongLine(sound.song.currentTime);
+    else highlightSongLine((now - state.songFallbackStart) / 1000);
   }
   renderer.render(stage.scene, cam);
 }
@@ -799,6 +931,7 @@ async function init() {
   if (location.search.indexOf('debug') !== -1) {
     window.__house = {
       state, stages, cfg, sound, enterRoom, enterCorridor, leaveRoom, openPhoto, openGallery, openLetter, closeAllModals,
+      startSong, stopSong, playFinalShow,
       enter: (key) => { const room = cfg.rooms.find((r) => r.key === key); if (room) enterRoom(room); },
       doorScreen: (key) => {
         const c = stages.corridor; if (!c) return null;

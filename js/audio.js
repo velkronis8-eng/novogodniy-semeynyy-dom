@@ -14,6 +14,9 @@ export class SoundManager {
     this._lastStep = 0;
     this._steps = [];         // хруст шагов, которые звучат прямо сейчас
     this.ctx = null;
+    this.song = null;         // новогодняя песня для финала
+    this.songWanted = false;  // песня должна звучать (для возврата после «Без звука»)
+    this._onSongEnd = null;
   }
 
   init() {
@@ -35,6 +38,43 @@ export class SoundManager {
       a.preload = 'auto';
       this.pool[n] = a;
     }
+    if (this.sounds.song) {
+      const s = new Audio(this.sounds.song);
+      s.preload = 'auto';
+      s.volume = 0.85;
+      s.addEventListener('ended', () => {
+        this.songWanted = false;
+        if (this._onSongEnd) this._onSongEnd();
+      });
+      this.song = s;
+    }
+  }
+
+  /** Запустить новогоднюю песню с начала. onEnd — что сделать, когда она доиграет. */
+  playSong(onEnd) {
+    if (!this.started) this.init();
+    this._onSongEnd = onEnd || null;
+    if (!this.song) { if (this._onSongEnd) this._onSongEnd(); return; }
+    this.songWanted = true;
+    try {
+      this.song.currentTime = 0;
+      this.song.volume = 0.85;
+      if (this.enabled) this._safePlay(this.song);
+    } catch (e) { /* не дали запустить — просто молчим */ }
+  }
+
+  /** Остановить песню (и больше не возобновлять при включении звука). */
+  stopSong() {
+    this.songWanted = false;
+    this._onSongEnd = null;
+    if (!this.song) return;
+    try { this.song.pause(); this.song.currentTime = 0; } catch (e) { /* ignore */ }
+  }
+
+  /** Текущее время песни в секундах (для подсветки слов) или null, если не играет. */
+  songTime() {
+    if (!this.song || !this.songWanted) return null;
+    return this.song.currentTime;
   }
 
   _safePlay(a) {
@@ -47,6 +87,10 @@ export class SoundManager {
   setEnabled(on) {
     this.enabled = on;
     if (!on) this.stopSteps(0.05);
+    if (this.song) {
+      if (!on && !this.song.paused) { try { this.song.pause(); } catch (e) { /* ignore */ } }
+      if (on && this.songWanted && this.song.paused) this._safePlay(this.song);
+    }
     if (!this.started) return;
     for (const n in this.loops) {
       const l = this.loops[n];
@@ -66,6 +110,7 @@ export class SoundManager {
     else if (scope === 'warm') { set.fire = 0.32; set.music = 0.14; }
     else if (scope === 'snowflake') { set.purr = 0.38; set.music = 0.12; }
     else if (scope === 'living') { set.music = 0.18; }
+    else if (scope === 'song') { set.music = 0.05; } // во время песни фоновая музыка почти замолкает
     else { set.music = 0.16; } // остальные комнаты
     for (const n in this.loops) {
       const l = this.loops[n];

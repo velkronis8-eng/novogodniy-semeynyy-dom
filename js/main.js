@@ -27,7 +27,9 @@ const state = {
   flying: null,
   introFlight: null,
   chimesPlayed: false,
-  pointer: { down: false, id: null, x: 0, y: 0, sx: 0, sy: 0, t: 0, moved: 0 },
+  pointer: { down: false, id: null, x: 0, y: 0, sx: 0, sy: 0, t: 0, moved: 0, axis: null, swiped: false },
+  stepLeft: 0, // сколько метров ещё догулять после свайпа вверх/вниз (минимум один шаг)
+  swipeWalk: false, // шаг начат свайпом (а не клавиатурой)
   lastT: performance.now(),
 };
 
@@ -206,8 +208,10 @@ function openPhoto(entry) {
   const m = $('#photo-modal');
   const img = $('#photo-big');
   img.src = entry.full || entry.thumb || '';
-  img.alt = entry.caption || 'Фотография';
-  $('#photo-caption').textContent = entry.caption || '';
+  img.alt = '';
+  // Под фото — только сама фотография, без подписей
+  const cap = $('#photo-caption');
+  if (cap) { cap.textContent = ''; cap.classList.add('empty'); }
   m.classList.remove('hidden');
   if (window.gsap) window.gsap.fromTo(m, { opacity: 0 }, { opacity: 1, duration: 0.22 });
 }
@@ -301,7 +305,7 @@ function enterCorridor(opts = {}) {
   corridor.doors.forEach((d) => { d.hinge.rotation.y = 0; });
   if (typeof opts.z === 'number') state.posZ = opts.z;
   state.posZ = THREE.MathUtils.clamp(state.posZ, corridor.bounds.minZ, corridor.bounds.maxZ);
-  state.velZ = 0; state.walking = 0; state.flying = null;
+  state.velZ = 0; state.walking = 0; state.stepLeft = 0; state.swipeWalk = false; state.flying = null;
   sound.stopSteps(0.06);
   resetLook();
   sound.setAmbience('corridor');
@@ -316,6 +320,7 @@ function enterRoom(room) {
   state.roomKey = room.key;
   state.stageName = room.kind === 'photo' ? 'room' : room.kind;
   state.flying = null;
+  state.walking = 0; state.stepLeft = 0; state.swipeWalk = false;
   resetLook();
 
   if (!state.visited.has(room.key)) { state.visited.add(room.key); saveVisited(); }
@@ -503,12 +508,13 @@ function bindControls() {
       const p = state.pointer;
       p.down = true; p.id = e.pointerId;
       p.x = p.sx = e.clientX; p.y = p.sy = e.clientY;
-      p.t = performance.now(); p.moved = 0;
+      p.t = performance.now(); p.moved = 0; p.axis = null; p.swiped = false;
     } else if (touches.size === 2) {
       // коснулись вторым пальцем — переходим в режим поворота; шаг и тап отменяются
       const p = state.pointer;
       p.down = false;
       state.walking = 0;
+      state.stepLeft = 0;
       twoFinger = centroid();
     }
   });
@@ -533,17 +539,34 @@ function bindControls() {
     if (!p.down || e.pointerId !== p.id) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY;
-    p.moved = Math.max(p.moved, Math.hypot(e.clientX - p.sx, e.clientY - p.sy));
+    const totalX = e.clientX - p.sx, totalY = e.clientY - p.sy;
+    p.moved = Math.max(p.moved, Math.hypot(totalX, totalY));
 
-    const vertical = Math.abs(e.clientY - p.sy) > Math.abs(e.clientX - p.sx);
+    // Ось жеста фиксируем один раз — движение не «перескакивает» между шагом и поворотом.
+    if (!p.axis) {
+      if (p.moved < 9) return;
+      p.axis = Math.abs(totalY) >= Math.abs(totalX) ? 'v' : 'h';
+    }
+
     if (state.stageName === 'corridor') {
-      // в коридоре одним пальцем — только шаг: свайп вверх — вперёд, вниз — назад
-      if (vertical && p.moved > 16) state.walking = e.clientY < p.sy ? 1 : -1;
-      // на компьютере мышью по-прежнему можно осмотреться влево-вправо
-      else if (!vertical && p.moved > 12 && e.pointerType === 'mouse') state.targetYaw += dx * 0.0045;
-    } else if (vertical && p.moved > 12) {
+      if (p.axis === 'v') {
+        // свайп вверх — шаг вперёд, вниз — назад: срабатывает сразу и гарантирует хотя бы один шаг
+        const dir = totalY < 0 ? 1 : -1;
+        if (!p.swiped || state.walking !== dir) {
+          state.walking = dir;
+          state.stepLeft = 1.5;
+          state.swipeWalk = true;
+          p.swiped = true;
+        }
+        state.velZ = -dir * 4.4;
+      } else {
+        // один палец влево-вправо — поворот обзора
+        if (state.walking !== 0) { state.walking = 0; state.stepLeft = 0; }
+        state.targetYaw += dx * 0.0045;
+      }
+    } else if (p.axis === 'v') {
       state.targetPitch = THREE.MathUtils.clamp(state.targetPitch + dy * 0.0035, -1.05, 1.05);
-    } else if (!vertical && p.moved > 12) {
+    } else {
       state.targetYaw += dx * 0.0045;
     }
   });
@@ -557,8 +580,13 @@ function bindControls() {
       if (p.down && e.pointerId === p.id) {
         p.down = false;
         const dur = performance.now() - p.t;
-        state.walking = 0;
-        if (p.moved < 12 && dur < 650) { state.tapAt = performance.now(); handleTap(e.clientX, e.clientY); }
+        if (p.moved < 12 && dur < 650) {
+          state.walking = 0; state.stepLeft = 0;
+          state.tapAt = performance.now(); handleTap(e.clientX, e.clientY);
+        } else if (state.stageName === 'corridor' && p.axis !== 'v') {
+          state.walking = 0; state.stepLeft = 0;
+        }
+        // при свайпе вверх/вниз шаг догуливается сам (state.stepLeft), затем walking сбросится в кадре
       }
     }
   };
@@ -575,8 +603,8 @@ function bindControls() {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeTopModal();
     if (state.stageName === 'corridor' && !state.flying && !state.busy) {
-      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'ц') state.walking = 1;
-      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'ы') state.walking = -1;
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'ц') { state.walking = 1; state.swipeWalk = false; state.stepLeft = 0; }
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'ы') { state.walking = -1; state.swipeWalk = false; state.stepLeft = 0; }
     }
     if (state.stageName !== 'intro' && !state.flying) {
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'ф') state.targetYaw += 0.16;
@@ -633,8 +661,8 @@ function frame(now) {
     state.pitch += (state.targetPitch - state.pitch) * k;
 
     if (state.stageName === 'corridor') {
-      const targetVel = state.walking !== 0 ? -state.walking * 3.4 : 0;
-      if (state.walking !== 0) state.velZ += (targetVel - state.velZ) * Math.min(1, dt * 5);
+      const targetVel = state.walking !== 0 ? -state.walking * 4.4 : 0;
+      if (state.walking !== 0) state.velZ += (targetVel - state.velZ) * Math.min(1, dt * 12);
       else {
         // отпустили палец/клавишу — тормозим быстро; плавное скольжение остаётся только после колеса мыши
         const byWheel = now - state.lastWheel < 450;
@@ -642,8 +670,13 @@ function frame(now) {
       }
       state.posZ += state.velZ * dt;
       const b = stage.bounds || { minZ: -33, maxZ: 9.4 };
-      if (state.posZ < b.minZ) { state.posZ = b.minZ; state.velZ = 0; }
-      if (state.posZ > b.maxZ) { state.posZ = b.maxZ; state.velZ = 0; }
+      if (state.posZ < b.minZ) { state.posZ = b.minZ; state.velZ = 0; state.stepLeft = 0; }
+      if (state.posZ > b.maxZ) { state.posZ = b.maxZ; state.velZ = 0; state.stepLeft = 0; }
+      // догуливаем минимальный шаг после свайпа, даже если палец уже отпущен
+      if (state.walking !== 0 && state.stepLeft > 0) {
+        state.stepLeft = Math.max(0, state.stepLeft - Math.abs(state.velZ) * dt);
+      }
+      if (state.walking !== 0 && state.stepLeft <= 0 && state.swipeWalk && !state.pointer.down) state.walking = 0;
       const speed = Math.abs(state.velZ);
       // шаги звучат, только пока реально идём; при остановке хруст сразу гаснет
       const stepping = state.walking !== 0 || speed > 0.6;

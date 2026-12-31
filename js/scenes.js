@@ -1010,6 +1010,84 @@ function makeFirTree() {
   return g;
 }
 
+/** Подарочная коробка с лентой и бантом. */
+function makeGiftBox(w, h, d, color, ribbon = 0xffe2a4) {
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color }));
+  box.position.y = h / 2; g.add(box);
+  const rMat = new THREE.MeshBasicMaterial({ color: ribbon });
+  const r1 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.16 + 0.015, h + 0.03, d + 0.03), rMat); r1.position.y = h / 2; g.add(r1);
+  const r2 = new THREE.Mesh(new THREE.BoxGeometry(w + 0.03, h + 0.03, d * 0.16 + 0.015), rMat); r2.position.y = h / 2; g.add(r2);
+  const bow = new THREE.Mesh(new THREE.SphereGeometry(Math.min(w, d) * 0.15, 8, 6), rMat);
+  bow.position.y = h + 0.03; bow.scale.y = 0.65; g.add(bow);
+  return g;
+}
+
+/** Кучка подарков: несколько коробок разного размера, часть друг на друге. */
+function makeGiftPile(x, z, opts = {}) {
+  const g = new THREE.Group();
+  const palette = opts.palette || [0xb3232a, 0x1f6b45, 0x2b4f9e, 0xc8922e, 0x7c3aa0];
+  const boxes = opts.boxes || [
+    [1.2, 0.8, 0.95, 0, 0, 0, 0, 0],
+    [0.85, 0.6, 0.8, 1.2, 0, 0.3, 0.4, 1],
+    [0.7, 0.9, 0.7, -1.0, 0, 0.35, -0.3, 2],
+    [0.9, 0.55, 0.85, 0.05, 0.8, 0.02, 0.2, 3],
+    [0.6, 0.5, 0.6, -0.2, 0.12, -0.75, 0.6, 4],
+  ];
+  boxes.forEach(([w, h, d, dx, y, dz, ry, ci]) => {
+    const b = makeGiftBox(w, h, d, palette[ci % palette.length], 0xffe2a4);
+    b.position.set(dx, y, dz);
+    b.rotation.y = ry;
+    g.add(b);
+  });
+  g.position.set(x, 0, z);
+  return g;
+}
+
+/** Люстра с рожками-свечами и тёплым сиянием (подвешивается к потолку). */
+function makeChandelier(opts = {}) {
+  const s = opts.scale || 1;
+  const g = new THREE.Group();
+  const gold = new THREE.MeshBasicMaterial({ color: 0xc99a3e });
+  const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * s, 0.03 * s, 2.2 * s, 6), gold);
+  chain.position.y = -1.1 * s; g.add(chain);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05 * s, 0.09 * s, 0.9 * s, 8), gold);
+  stem.position.y = -2.1 * s; g.add(stem);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05 * s, 0.055 * s, 8, 28), gold);
+  ring.rotation.x = Math.PI / 2; ring.position.y = -2.45 * s; g.add(ring);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlow(), color: 0xffd08a, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glow.position.y = -2.35 * s; glow.scale.setScalar(4.2 * s); g.add(glow);
+  const bulbs = [];
+  const n = 8;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const bx = Math.cos(a) * 1.05 * s, bz = Math.sin(a) * 1.05 * s;
+    const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.045 * s, 0.05 * s, 0.24 * s, 6), new THREE.MeshBasicMaterial({ color: 0xfff1d0 }));
+    candle.position.set(bx, -2.31 * s, bz); g.add(candle);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.055 * s, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffe27a }));
+    flame.position.set(bx, -2.15 * s, bz); g.add(flame);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlow(), color: 0xffdc96, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+    halo.position.set(bx, -2.15 * s, bz); halo.scale.setScalar(0.62 * s); g.add(halo);
+    bulbs.push(halo);
+  }
+  return { group: g, bulbs, glow };
+}
+
+/** Тканевая текстура штор с вертикальными складками. */
+function makeCurtainTex(a = '#6f2230', b = '#a63a3e') {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+  const g = c.getContext('2d');
+  for (let x = 0; x < 128; x++) {
+    const k = 0.5 + 0.5 * Math.sin((x / 128) * Math.PI * 8);
+    g.fillStyle = k > 0.5 ? b : a;
+    g.globalAlpha = 0.72 + 0.28 * k;
+    g.fillRect(x, 0, 1, 64);
+  }
+  g.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
 const THEMES = {
   sea: { bg: 0x03111e, fog: 0x031422, top: '#031b2c', mid: '#0b5068', bot: '#02101c', floor: '#02121f', ceil: '#03121f', frame: 0xbfe9ff, glow: 0x6fe0ff, glowOp: 0.34 },
   holidays: { bg: 0x1a0b07, fog: 0x1d0d08, top: '#1d0c08', mid: '#54260f', bot: '#160a06', floor: '#2c150b', ceil: '#160a06', frame: 0xffd27a, glow: 0xffb454, glowOp: 0.34 },
@@ -1030,10 +1108,16 @@ function arcLayout(n) {
 }
 
 function trailLayout(n) {
+  // Диагональная галерея: пары фото уходят от входа в глубину и расходятся к краям,
+  // каждое фото повёрнуто к зрителю — всё видно сразу от входа и недалеко.
   const out = [];
   for (let i = 0; i < n; i++) {
     const side = i % 2 === 0 ? -1 : 1;
-    out.push({ x: side * 1.55, y: 1.95, z: 1.85 - i * 0.92, ry: -side * 0.5, size: 1.32, float: 0, post: true, side });
+    const row = Math.floor(i / 2);
+    const x = side * (0.75 + row * 0.7);
+    const z = 2.55 - row * 1.15;
+    const y = row % 2 === 0 ? 2.95 : 1.85;
+    out.push({ x, y, z, ry: Math.atan2(-x, CAM_Z - z) * 0.85, size: 1.32, float: 0.05, post: false, side });
   }
   return out;
 }
@@ -1077,7 +1161,7 @@ export function buildPhotoRoom(room, cfg, entries) {
     g.position.set(p.x, p.y, p.z);
     g.rotation.y = p.ry;
     photosGroup.add(g);
-    cards.push({ card, baseY: p.y, baseX: p.x, baseZ: p.z, phase: i * 1.7, float: p.float, baseRy: p.ry });
+    cards.push({ card, baseY: p.y, baseX: p.x, baseZ: p.z, phase: i * 1.7, float: p.float, baseRy: p.ry, post: !!p.post });
     interactives.push(card.pic);
   });
 
@@ -1123,6 +1207,40 @@ export function buildPhotoRoom(room, cfg, entries) {
     scene.add(fw1.points, fw2.points);
     addSprite(scene, 0xffb454, 8.5, 0.34, 0, 4.6, -1.4);
     addSprite(scene, 0xffb454, 3, 0.4, 3.4, 5.3, -4.2);
+
+    // ---- интерьер: окно с зимней ночью, гирлянды под потолком, подарки под ёлками ----
+    const hWin = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 3.2), new THREE.MeshBasicMaterial({ map: makeNightWindowTex() }));
+    hWin.rotation.y = Math.PI / 2; hWin.position.set(-ROOM_W / 2 + 0.05, 3.55, 0.6); scene.add(hWin);
+    const hFr = new THREE.MeshBasicMaterial({ color: 0x3b2214 });
+    for (const dz of [-1.25, 0, 1.25]) {
+      const vb = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.4, 0.1), hFr); vb.position.set(-ROOM_W / 2 + 0.08, 3.55, 0.6 + dz); scene.add(vb);
+      const hb = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 2.7), hFr); hb.position.set(-ROOM_W / 2 + 0.08, 3.55 + dz * 1.05, 0.6); scene.add(hb);
+    }
+    // гирлянды-дуги под потолком
+    const hPal = [0xffd27a, 0xff7b6b, 0x9fe0ff, 0xfff3c4, 0xb6f5a0];
+    const hPts = [];
+    for (const [hz, hy] of [[-1.6, H - 0.45], [1.2, H - 0.5]]) {
+      for (let i = 0; i <= 84; i++) {
+        const t = i / 84;
+        const hx = -ROOM_W / 2 + t * ROOM_W;
+        const sag = Math.abs(Math.sin(t * Math.PI * 3)) * 0.8;
+        hPts.push([hx, hy - sag, hz]);
+      }
+    }
+    const hPos = new Float32Array(hPts.length * 3), hCol = new Float32Array(hPts.length * 3);
+    const hc = new THREE.Color();
+    hPts.forEach((p, i) => {
+      hPos[i * 3] = p[0]; hPos[i * 3 + 1] = p[1]; hPos[i * 3 + 2] = p[2];
+      hc.set(hPal[i % hPal.length]); hCol[i * 3] = hc.r; hCol[i * 3 + 1] = hc.g; hCol[i * 3 + 2] = hc.b;
+    });
+    const hGeo = new THREE.BufferGeometry();
+    hGeo.setAttribute('position', new THREE.BufferAttribute(hPos, 3));
+    hGeo.setAttribute('color', new THREE.BufferAttribute(hCol, 3));
+    scene.add(new THREE.Points(hGeo, new THREE.PointsMaterial({ size: 0.18, map: makeGlow(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+    // подарки под ёлками
+    const gifts1 = makeGiftPile(-2.55, -1.05); scene.add(gifts1);
+    const gifts2 = makeGiftPile(3.15, -2.55); gifts2.scale.setScalar(0.82); scene.add(gifts2);
+
     updaters.push((dt) => { fw1.update(dt); fw2.update(dt); });
   } else if (key === 'wins') {
     // музейный зал: колонны, прожекторы, тёплые блики
@@ -1149,18 +1267,12 @@ export function buildPhotoRoom(room, cfg, entries) {
       for (const c of cards) if (c.beam) c.beam.material.opacity = 0.26 + 0.05 * Math.sin(t * 1.4 + c.phase);
     });
   } else if (key === 'trips') {
-    // снежная тропа и столбики-«дорожные знаки»
-    const path = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 12.4), new THREE.MeshBasicMaterial({ color: 0xf2f7ff }));
-    path.rotation.x = -Math.PI / 2; path.position.set(0, 0.02, 0.2); scene.add(path);
+    // снежная тропа и фонарики по бокам; фото стоят диагональной галереей лицом к зрителю
+    const path = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 10.4), new THREE.MeshBasicMaterial({ color: 0xf2f7ff }));
+    path.rotation.x = -Math.PI / 2; path.position.set(0, 0.02, 1.2); scene.add(path);
     const postMat = new THREE.MeshBasicMaterial({ color: 0x4a3524 });
-    cards.forEach((c) => {
-      const groundY = (c.card.group.position.y) - (c.card.h || 1.3) / 2;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, Math.max(0.2, groundY), 6), postMat);
-      post.position.set(c.baseX, groundY / 2, c.baseZ - 0.03);
-      scene.add(post);
-    });
     // фонарики вдоль тропы
-    for (const [lx, lz] of [[-2.3, 2.4], [2.3, 2.4], [-2.3, -1.8], [2.3, -1.8]]) {
+    for (const [lx, lz] of [[-2.1, 3.6], [2.1, 3.6], [-2.6, 1.2], [2.6, 1.2], [-3.1, -1.2], [3.1, -1.2]]) {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.7, 6), postMat);
       pole.position.set(lx, 0.85, lz); scene.add(pole);
       addSprite(scene, 0xffd58a, 1.5, 0.85, lx, 1.85, lz);
@@ -1212,6 +1324,11 @@ export function buildPhotoRoom(room, cfg, entries) {
 
     addSprite(scene, 0xffa25a, 9, 0.26, 0.4, 4.8, -1.2);
     addSprite(scene, 0xffc27a, 4, 0.5, 0.3, 2.4, 1.2);
+
+    // люстра под потолком
+    const chand = makeChandelier({ scale: 0.8 });
+    chand.group.position.set(0, H, 2.1); scene.add(chand.group);
+
     updaters.push((dt, t) => {
       const fl = 0.85 + Math.sin(t * 8.3) * 0.09 + Math.sin(t * 13.7) * 0.05;
       flame.scale.set(0.9 + Math.sin(t * 6.1) * 0.07, fl, 1);
@@ -1221,6 +1338,8 @@ export function buildPhotoRoom(room, cfg, entries) {
       fglow.material.opacity = 0.48 + Math.sin(t * 8.6) * 0.08;
       fglow.scale.setScalar(3.6 + Math.sin(t * 7.2) * 0.25);
       updateSnow(embers, dt, t, CAM_Z, -0.55, 0.05, 0);
+      chand.bulbs.forEach((b, i) => { b.material.opacity = 0.68 + 0.22 * Math.sin(t * 2.1 + i * 1.3); });
+      chand.glow.material.opacity = 0.68 + 0.1 * Math.sin(t * 1.7);
     });
   }
 
@@ -1463,8 +1582,8 @@ export function buildCat(cfg, entries) {
     top: '#2b1828', mid: '#6e3646', bot: '#22131f', floor: '#4b2c39', ceil: '#241522',
   });
 
-  // когтеточка
-  const post = new THREE.Group(); post.position.set(2.65, 0, -2.9);
+  // когтеточка-комплекс — слева у входа, чтобы её было видно сразу, как повернёшься налево
+  const post = new THREE.Group(); post.position.set(-2.9, 0, 2.35); post.rotation.y = 0.6; post.scale.setScalar(0.86);
   const postWood = new THREE.MeshBasicMaterial({ color: 0xdcc7a8 });
   const pBase = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.14, 1.0), postWood); pBase.position.y = 0.07; post.add(pBase);
   // верёвка на столбе
@@ -1478,6 +1597,9 @@ export function buildCat(cfg, entries) {
   const column = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 2.5, 12), new THREE.MeshBasicMaterial({ map: ropeTex }));
   column.position.y = 1.39; post.add(column);
   const platform = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.1, 0.86), postWood); platform.position.y = 2.68; post.add(platform);
+  // мягкий лежак на верхней площадке
+  const topPad = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), new THREE.MeshBasicMaterial({ color: 0xe79aa8 }));
+  topPad.scale.set(1.15, 0.34, 1.05); topPad.position.y = 2.79; post.add(topPad);
   const sidePl = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.62), postWood); sidePl.position.set(0.62, 1.72, 0.1); post.add(sidePl);
   // подвесной шарик
   const ballPivot = new THREE.Group(); ballPivot.position.set(0.7, 2.6, 0.2);
@@ -1487,6 +1609,12 @@ export function buildCat(cfg, entries) {
   ball.position.y = -0.62; ballPivot.add(ball);
   post.add(ballPivot);
   scene.add(post);
+
+  // лежанка-корзинка рядом с когтеточкой
+  const bed = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.5, 0.18, 18), new THREE.MeshBasicMaterial({ color: 0x7a4b6b }));
+  bed.position.set(-1.65, 0.1, 1.15); scene.add(bed);
+  const bedIn = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.43, 0.14, 18), new THREE.MeshBasicMaterial({ color: 0xf0c8a2 }));
+  bedIn.position.set(-1.65, 0.17, 1.15); scene.add(bedIn);
 
   // подушки
   const pillowGeo = new THREE.SphereGeometry(0.5, 12, 10);
@@ -1499,13 +1627,14 @@ export function buildCat(cfg, entries) {
     pil.position.set(x, y, z); pil.rotation.y = rot; scene.add(pil);
   }
 
-  // светящиеся следы лапок, ведущие к когтеточке
-  const pawPath = [[-2.4, 1.4], [-1.6, 0.3], [-0.5, -0.6], [0.7, -1.5], [1.8, -2.1], [2.45, -2.6]];
+  // светящиеся следы лапок, ведущие к когтеточке у входа слева
+  const pawPath = [[2.5, 3.2], [1.7, 3.0], [0.8, 2.85], [-0.2, 2.75], [-1.1, 2.7], [-2.1, 2.5]];
   const paws = [];
   pawPath.forEach(([px, pz], i) => {
     const mat = new THREE.MeshBasicMaterial({ map: makePawTex(), color: 0xffd9b0, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending });
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56), mat);
-    m.rotation.set(-Math.PI / 2, 0, Math.atan2(px - (i ? pawPath[i - 1][0] : -2.4), pz - (i ? pawPath[i - 1][1] : 1.4)) + Math.PI);
+    const prev = i ? pawPath[i - 1] : [2.5, 3.1];
+    m.rotation.set(-Math.PI / 2, 0, Math.atan2(px - prev[0], pz - prev[1]) + Math.PI);
     m.position.set(px, 0.03, pz);
     scene.add(m); paws.push(m);
   });
@@ -1551,7 +1680,7 @@ export function buildLiving(cfg, mainEntry, ringItems) {
   scene.background = new THREE.Color(0x170f24);
   scene.fog = new THREE.FogExp2(0x170f24, 0.008);
   const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 160);
-  camera.position.set(0, 2.7, 7.4);
+  camera.position.set(0, 2.7, 4.9); // камера ближе к стене с фото — их проще рассмотреть
 
   const W = 18, H = 8.4, ZF = 8.8, ZB = -8.8;
   buildShell(scene, W, H, ZF, ZB, {
@@ -1563,6 +1692,8 @@ export function buildLiving(cfg, mainEntry, ringItems) {
   const frameMat = new THREE.MeshBasicMaterial({ color: 0x241610 });
   const snowSystems = [];
   const fireworks = [];
+  const curTex = makeCurtainTex(); curTex.repeat.set(2, 1);
+  const curMat = new THREE.MeshBasicMaterial({ map: curTex, side: THREE.DoubleSide });
   for (const side of [-1, 1]) {
     for (const wz of [-2.8, -6.4]) {
       const win = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.8), new THREE.MeshBasicMaterial({ map: winTex }));
@@ -1576,6 +1707,17 @@ export function buildLiving(cfg, mainEntry, ringItems) {
         const hb = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 3.3), frameMat);
         hb.position.set(side * 8.9, 4.25 + off * 1.35, wz); scene.add(hb);
       }
+      // шторки по бокам окна и ламбрекен сверху
+      for (const dz of [-2.1, 2.1]) {
+        const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 5.4), curMat);
+        panel.position.set(side * 8.86, 3.95, wz + dz);
+        panel.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+        scene.add(panel);
+      }
+      const pelmet = new THREE.Mesh(new THREE.PlaneGeometry(5.0, 0.85), curMat);
+      pelmet.position.set(side * 8.84, 6.6, wz);
+      pelmet.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+      scene.add(pelmet);
       const sn = makeSnow(24, { x: 0.2, y: 3.4, z: 2.9 }, 0.11);
       sn.position.set(side * 8.82, 4.25, wz);
       scene.add(sn); snowSystems.push(sn);
@@ -1590,8 +1732,8 @@ export function buildLiving(cfg, mainEntry, ringItems) {
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(10.5, 5.6), new THREE.MeshBasicMaterial({ map: rugTex }));
   rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.02, 0.7); scene.add(rug);
 
-  // диванчик в центре (чуть глубже и ниже, чтобы не перекрывать подпись под главным фото)
-  const sofa = new THREE.Group(); sofa.position.set(0, 0, -4.6);
+  // диванчик ближе к зрителю (ниже подписи под главным фото, ничего не перекрывает)
+  const sofa = new THREE.Group(); sofa.position.set(0, 0, -2.4);
   const sofaMat = new THREE.MeshBasicMaterial({ color: 0x6f2b3a });
   const cushMat = new THREE.MeshBasicMaterial({ color: 0xa64a58 });
   const base = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.75, 1.6), sofaMat); base.position.y = 0.55; sofa.add(base);
@@ -1628,28 +1770,36 @@ export function buildLiving(cfg, mainEntry, ringItems) {
   const mainCap = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 0.75), new THREE.MeshBasicMaterial({ map: capTex, transparent: true }));
   mainCap.position.set(0, 2.25, -8.25); scene.add(mainCap);
 
-  // кольцо остальных семейных фото
+  // кольцо остальных семейных фото — крупнее и чуть ближе к зрителю
   const ring = [];
   const n = Math.max(1, ringItems.length);
   ringItems.forEach((item, i) => {
     const theta = -Math.PI / 2 + (i + 0.5) * (Math.PI * 2 / n);
-    // кольцо шире главного фото и в той же плоскости стены, чтобы кадры не перекрывали друг друга
-    const x = Math.cos(theta) * 6.4;
-    const y = 5.1 + Math.sin(theta) * 2.2;
-    const z = -8.3;
-    const card = makePhotoCard(item.entry, { size: 1.5, frame: 0xffd27a, glowColor: 0xffd89a, glowOpacity: 0.3 });
+    // кольцо шире главного фото, чтобы кадры не перекрывали друг друга
+    const x = Math.cos(theta) * 7.3;
+    const y = 5.05 + Math.sin(theta) * 2.15;
+    const z = -7.0;
+    const card = makePhotoCard(item.entry, { size: 2.1, frame: 0xffd27a, glowColor: 0xffd89a, glowOpacity: 0.3 });
     const grp = card.group;
     grp.position.set(x, y, z);
     // слегка поворачиваем к центру
-    grp.rotation.y = -x * 0.03;
+    grp.rotation.y = -x * 0.02;
     scene.add(grp);
     const capt = makeCaptionTexture(item.title || '', item.date || '', item.event || '');
-    const cap = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.7), new THREE.MeshBasicMaterial({ map: capt, transparent: true, opacity: 0.9 }));
-    cap.position.set(0, -(card.h || 1.2) / 2 - 0.5, 0.02);
+    const cap = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 0.78), new THREE.MeshBasicMaterial({ map: capt, transparent: true, opacity: 0.9 }));
+    cap.position.set(0, -(card.h || 1.2) / 2 - 0.55, 0.02);
     grp.add(cap);
     interactives.push(card.pic);
     ring.push({ card, grp, cap, baseY: y, baseX: x, phase: i * 1.4, x });
   });
+
+  // ёлка слева, гора подарков справа, люстра под потолком
+  const livingTree = makeFirTree();
+  livingTree.position.set(-5.3, 0, -4.4); livingTree.scale.setScalar(1.12); scene.add(livingTree);
+  const livingGifts1 = makeGiftPile(5.0, -3.7); livingGifts1.scale.setScalar(1.35); scene.add(livingGifts1);
+  const livingGifts2 = makeGiftPile(6.5, -1.9); livingGifts2.scale.setScalar(1.0); livingGifts2.rotation.y = -0.5; scene.add(livingGifts2);
+  const livingChand = makeChandelier({ scale: 1.2 });
+  livingChand.group.position.set(0, H, -1.4); scene.add(livingChand.group);
 
   addSprite(scene, 0xffcf8a, 12, 0.25, 0, 7.7, 0);
   addSprite(scene, 0x9fb8ff, 6, 0.18, -8.2, 4.5, -4.6);
@@ -1661,10 +1811,12 @@ export function buildLiving(cfg, mainEntry, ringItems) {
       r.grp.position.y = r.baseY + Math.sin(t * 0.8 + r.phase) * 0.06;
       r.grp.rotation.z = Math.sin(t * 0.5 + r.phase) * 0.015;
       // высота карточки уточняется после загрузки миниатюры — подпись держим строго под кадром
-      r.cap.position.y = -(r.card.h || 1.2) / 2 - 0.5;
+      r.cap.position.y = -(r.card.h || 1.2) / 2 - 0.55;
     });
     for (const s of snowSystems) updateSnowSimple(s, dt, t, 0.5);
     for (const fw of fireworks) fw.update(dt);
+    livingChand.bulbs.forEach((b, i) => { b.material.opacity = 0.68 + 0.22 * Math.sin(t * 2.1 + i * 1.3); });
+    livingChand.glow.material.opacity = 0.68 + 0.1 * Math.sin(t * 1.7);
   }
 
   // «путешествие во времени»: фото подсвечиваются по порядку от старых к новым
@@ -1680,5 +1832,5 @@ export function buildLiving(cfg, mainEntry, ringItems) {
     });
   }
 
-  return { scene, camera, interactives, cards: ring.map((r) => ({ card: r.card })), photosGroup: null, basePos: { x: 0, y: 2.7, z: 7.4 }, update, startSequence, key: 'living' };
+  return { scene, camera, interactives, cards: ring.map((r) => ({ card: r.card })), photosGroup: null, basePos: { x: 0, y: 2.7, z: 4.9 }, update, startSequence, key: 'living' };
 }

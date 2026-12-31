@@ -1385,9 +1385,51 @@ export function buildLetters(cfg) {
     grp.position.set(p.x, p.y + 0.15, p.z);
     grp.rotation.y = p.ry;
     scene.add(grp);
-    items.push({ grp, baseY: p.y + 0.15, phase: i * 1.9, mesh, glow });
+    items.push({ grp, baseY: p.y + 0.15, floatAmp: 0.075, phase: i * 1.9, mesh, glow });
     interactives.push(mesh);
   });
+
+  // Раскладка конвертов: на широком экране — прежняя «дуга», а на узком
+  // вертикальном (телефон) — компактная сетка в 2 колонки, чтобы все
+  // конверты помещались в кадр сразу, без поворота.
+  function applyLayout() {
+    const a = camera.aspect || 1;
+    if (a >= 0.85) {
+      items.forEach((it, i) => {
+        const p = layout[i];
+        it.grp.position.set(p.x, p.y + 0.15, p.z);
+        it.grp.rotation.set(0, p.ry, 0);
+        it.grp.scale.setScalar(1);
+        it.baseY = p.y + 0.15;
+        it.floatAmp = 0.075;
+      });
+      return;
+    }
+    const cols = 2;
+    const rows = Math.ceil(n / cols);
+    const dz = 2.7, z = CAM_Z - dz;
+    const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * dz;
+    const halfW = halfH * a;
+    const padTop = halfH * 0.24, padBot = halfH * 0.14; // место под HUD сверху и кнопку «Назад» снизу
+    const cellW = (2 * halfW * 0.94) / cols;
+    const cellH = ((2 * halfH - padTop - padBot) * 0.94) / rows;
+    const s = Math.min(cellW / 1.55, cellH / 1.08);
+    const centerY = CAM_Y - (padTop - padBot) / 2;
+    items.forEach((it, i) => {
+      const row = Math.floor(i / cols);
+      const col = i % cols;
+      const inRow = Math.min(cols, n - row * cols);
+      const x = inRow === 1 ? 0 : (col - (inRow - 1) / 2) * cellW;
+      const y = centerY + ((rows - 1) / 2 - row) * cellH;
+      it.grp.position.set(x, y, z);
+      it.grp.rotation.set(0, 0, 0);
+      it.grp.scale.setScalar(s);
+      it.baseY = y;
+      it.floatAmp = 0.075 * s;
+    });
+  }
+  applyLayout();
+  let lastAspect = -1;
 
   addSprite(scene, 0xc7a6ff, 9, 0.22, 0, 4.8, -4.4);
   addSprite(scene, 0xffcf8a, 6.5, 0.2, 0, 4.0, -1.4);
@@ -1396,8 +1438,10 @@ export function buildLetters(cfg) {
   snow.position.set(0, 2.6, -0.5); scene.add(snow);
 
   function update(dt, t) {
+    const a = camera.aspect || 1;
+    if (Math.abs(a - lastAspect) > 0.01) { lastAspect = a; applyLayout(); }
     items.forEach((it) => {
-      it.grp.position.y = it.baseY + Math.sin(t * 0.8 + it.phase) * 0.075;
+      it.grp.position.y = it.baseY + Math.sin(t * 0.8 + it.phase) * it.floatAmp;
       it.grp.rotation.z = Math.sin(t * 0.55 + it.phase) * 0.02;
       it.glow.material.opacity = 0.4 + Math.sin(t * 1.4 + it.phase) * 0.12;
     });

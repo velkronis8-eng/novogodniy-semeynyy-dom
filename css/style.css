@@ -191,6 +191,7 @@ h1 em { font-style: normal; color: var(--gold); }
   font-family: var(--font-hand); font-size: clamp(22px, 5.4vw, 32px); text-align: center; color: var(--cream);
   text-shadow: 0 2px 14px rgba(0, 0, 0, .8);
 }
+#photo-caption:empty, #photo-caption.empty { display: none; }
 
 .gallery-inner { width: min(1080px, 100%); max-height: 100%; overflow: auto; padding: 46px 4px 8px; }
 .gallery-inner h2 { margin: 0 0 14px; font-family: var(--font-hand); font-weight: 400; font-size: 38px; color: var(--gold); text-align: center; }
